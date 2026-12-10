@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Residência RA — Montagem guiada em realidade aumentada</title>
+  <meta name="description" content="Conheça a aplicação de realidade aumentada da Residência RA: tour guiado, simulador dos controles e a Mini Prensa em 3D.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='9' fill='%233dd68c'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#inicio"><span class="dot"></span>Residência RA</a>
+    <nav class="nav">
+      <a href="#inicio" data-view="inicio">Início</a>
+      <a href="#tour" data-view="tour">Tour guiado</a>
+      <a href="#simulador" data-view="simulador">Simulador</a>
+      <a href="#prensa" data-view="prensa">Mini Prensa 3D</a>
+    </nav>
+  </header>
+
+  <!-- ============ INÍCIO ============ -->
+  <section class="view" id="view-inicio">
+    <div class="hero">
+      <div>
+        <div class="eyebrow">Meta Quest 3 · Realidade aumentada · IA</div>
+        <h1>Monte peças reais com um <span>guia que enxerga</span> o que você faz.</h1>
+        <p class="lead">A aplicação mostra janelas flutuando sobre o ambiente real, reconhece objetos pela câmera do óculos e guia a montagem da Mini Prensa passo a passo, com uma IA que confere cada etapa.</p>
+        <div class="cta">
+          <a class="btn-main" href="#tour">Começar o tour →</a>
+          <a class="btn-ghost" href="#simulador">Testar os controles</a>
+          <a class="btn-ghost" href="#prensa">Ver a Mini Prensa em 3D</a>
+        </div>
+      </div>
+      <div class="hero-canvas" id="hero3d">
+        <div class="hero-badge" style="left:2%;top:10%"><b>Passo atual</b>Coloque a engrenagem no alojamento</div>
+        <div class="hero-badge" style="right:2%;bottom:14%"><b>IA</b>Ação aprovada ✓</div>
+      </div>
+    </div>
+    <div class="facts">
+      <div class="fact"><b>2</b><span>modos de uso: Detecção e Montagem</span></div>
+      <div class="fact"><b>6</b><span>passos para montar a Mini Prensa</span></div>
+      <div class="fact"><b>3</b><span>formas de reconhecer: AprilTag, YOLO e IA</span></div>
+      <div class="fact"><b>8</b><span>botões que controlam tudo</span></div>
+    </div>
+    <div class="cards">
+      <a class="card" href="#tour"><div class="num">01</div><h3>Tour guiado</h3><p>Entenda o app em poucos minutos, do primeiro menu até a montagem concluída.</p></a>
+      <a class="card" href="#simulador"><div class="num">02</div><h3>Simulador</h3><p>Aperte os botões dos controles e veja as janelas reagirem como no óculos.</p></a>
+      <a class="card" href="#prensa"><div class="num">03</div><h3>Mini Prensa 3D</h3><p>Gire, separe as peças e acompanhe a montagem em 3D, passo a passo.</p></a>
+    </div>
+  </section>
+
+  <!-- ============ TOUR ============ -->
+  <section class="view" id="view-tour">
+    <div class="tour" id="tour"></div>
+  </section>
+
+  <!-- ============ SIMULADOR ============ -->
+  <section class="view" id="view-simulador">
+    <div class="sim">
+      <div class="sim-main">
+        <div class="viewport" id="viewport">
+          <div class="vp-tag" id="vpTag">VISÃO DO ÓCULOS · <b>DETECÇÃO</b></div>
+          <div class="reticle" id="reticle"><span id="reticleText">Detectando · AprilTag</span></div>
+          <div class="yolo-box" id="yoloBox"><span>chair 88%</span></div>
+          <div class="flash" id="flash"></div>
+          <div class="toast" id="toast"></div>
+          <div class="lens"></div>
+        </div>
+        <div class="controllers" id="controllers"></div>
+      </div>
+      <aside class="side">
+        <div class="box">
+          <h3>O que aconteceu <label class="devsw"><input type="checkbox" id="devToggle"> modo dev</label></h3>
+          <ul class="log" id="log"></ul>
+        </div>
+        <div class="box">
+          <h3>Estado do app</h3>
+          <div class="state-grid" id="stateGrid"></div>
+        </div>
+        <div class="box">
+          <h3>Resposta da IA (simulada)</h3>
+          <div class="ai-pick" id="aiPick"></div>
+          <div style="font-size:15px;color:var(--text2);margin-top:8px">Escolha o que a IA vai responder na próxima captura da montagem.</div>
+          <div style="font-size:15px;color:var(--text2);margin-top:12px">Comando de voz que você vai “falar”:</div>
+          <div class="voice-pick" id="voicePick"></div>
+        </div>
+        <div class="box">
+          <h3>Ir direto para</h3>
+          <div class="presets" id="presets"></div>
+        </div>
+        <div class="box">
+          <h3>Atalhos do teclado</h3>
+          <div class="shortcuts">
+            <kbd>G</kbd><span>clique no joystick esquerdo</span>
+            <kbd>Tab</kbd><span>botão Y</span>
+            <kbd>M</kbd><span>botão A</span>
+            <kbd>U</kbd><span>botão B</span>
+            <kbd>T</kbd><span>botão X</span>
+            <kbd>V</kbd><span>segurar = gatilho esquerdo (voz)</span>
+            <kbd>B</kbd><span>clique no joystick direito</span>
+          </div>
+          <div style="font-size:14px;color:var(--text2);margin-top:8px">São as mesmas teclas que o projeto usa no Editor da Unity.</div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ MINI PRENSA 3D ============ -->
+  <section class="view" id="view-prensa">
+    <div class="press">
+      <aside class="press-side">
+        <div class="eyebrow">Montagem da Mini Prensa</div>
+        <h2 style="margin:6px 0 14px;font-size:30px">6 passos</h2>
+        <ul class="steps" id="pressSteps"></ul>
+      </aside>
+      <div class="press-stage" id="pressStage">
+        <div class="part-tip" id="partTip"></div>
+        <div class="playbar">
+          <button class="btn-ghost" id="pressPrev">← Passo anterior</button>
+          <button class="btn-main" id="pressPlay">▶ Montar tudo</button>
+          <button class="btn-ghost" id="pressNext">Próximo passo →</button>
+        </div>
+        <div class="grid-hint">Arraste para girar · role para aproximar · passe o mouse nas peças</div>
+      </div>
+      <aside class="press-side right">
+        <div class="press-controls">
+          <div>
+            <label><span>Vista explodida</span><span id="explodeVal">0%</span></label>
+            <input type="range" id="explode" min="0" max="100" value="0">
+          </div>
+          <label class="chk"><input type="checkbox" id="ghostToggle" checked> Mostrar as peças que faltam</label>
+          <label class="chk"><input type="checkbox" id="spinToggle"> Girar sozinho</label>
+          <div>
+            <div style="font-size:15px;color:var(--text2);margin-bottom:6px">No óculos, o guia visual mostra esta imagem:</div>
+            <img class="guide-thumb" id="guideThumb" src="assets/guia/passo-01.jpg" alt="Imagem do guia visual do passo">
+          </div>
+          <div class="box" style="padding:12px">
+            <h3 style="font-size:17px">As peças de verdade</h3>
+            <img class="guide-thumb" src="assets/img/prensa-pecas.jpg" alt="Peças impressas da Mini Prensa sobre a mesa">
+            <div style="font-size:14px;color:var(--text2);margin-top:6px">A Mini Prensa usada nos testes é impressa em 3D, com as mesmas cores do guia.</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <b>Créditos.</b> Modelo 3D da Mini Prensa baseado em “Desktop Arbor Press”, de andrewSORG (Thingiverse 382800), licença CC BY-NC-SA 3.0, usado para fins educacionais.
+    Ícones das janelas: Lucide (ISC). Renderização 3D: three.js (MIT). Fontes: Rajdhani e JetBrains Mono (SIL Open Font License).
+    As telas do simulador reproduzem a versão atual da aplicação para fins de demonstração; as respostas da IA são simuladas.
+  </footer>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
