@@ -30,7 +30,13 @@ const EXPLODE = {
   parafuso_tampa_3: [0.235, 0, 0],
   parafuso_tampa_4: [0.235, 0, 0],
   parafuso_manivela: [0.3, 0.03, 0],
-  parafuso_pegador: [0.39, 0.03, 0],
+  parafuso_pegador: [0.19, 0.03, 0],
+};
+
+// De onde a peça chega quando o passo começa (se não estiver aqui, vem pelo mesmo caminho da vista explodida).
+// O último parafuso entra por trás da ponta da manivela.
+const ENTER = {
+  parafuso_pegador: [-0.05, 0, 0],
 };
 
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);
@@ -121,6 +127,7 @@ export async function createPressView(container, opts = {}) {
     parts[m.name] = {
       mesh, ghost, step: PART_STEP[m.name] || 1,
       dir: new THREE.Vector3(...(EXPLODE[m.name] || [0, 0, 0])),
+      enter: new THREE.Vector3(...(ENTER[m.name] || EXPLODE[m.name] || [0, 0, 0])),
       anim: 1, // 1 = no lugar
     };
   });
@@ -155,8 +162,7 @@ export async function createPressView(container, opts = {}) {
     Object.values(parts).forEach((p) => {
       if (p.anim < 1) p.anim = Math.min(1, p.anim + 0.022);
       const t = easeOut(p.anim);
-      const k = explode + (1 - t) * 1.6;
-      p.mesh.position.copy(p.dir).multiplyScalar(k);
+      p.mesh.position.copy(p.dir).multiplyScalar(explode).addScaledVector(p.enter, (1 - t) * 1.6);
       p.ghost.position.copy(p.dir).multiplyScalar(explode);
       p.mesh.material.opacity = 0.25 + 0.75 * t;
 

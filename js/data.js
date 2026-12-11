@@ -43,7 +43,7 @@ export const PART_INFO = {
   parafuso_tampa_3: { name: 'Parafuso da tampa', desc: 'Um dos quatro parafusos que prendem a tampa frontal.' },
   parafuso_tampa_4: { name: 'Parafuso da tampa', desc: 'Um dos quatro parafusos que prendem a tampa frontal.' },
   parafuso_manivela: { name: 'Parafuso central', desc: 'Prende a manivela no eixo da engrenagem.' },
-  parafuso_pegador: { name: 'Último parafuso', desc: 'Prende o pegador na ponta da manivela.' },
+  parafuso_pegador: { name: 'Último parafuso', desc: 'Entra por trás da ponta da manivela e prende o pegador.' },
 };
 
 // Ordem das montagens no app (ordenadas pelo nome). Os testes repetem os passos da Mini Prensa.
