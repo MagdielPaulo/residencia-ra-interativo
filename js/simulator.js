@@ -2,6 +2,7 @@
 // menu inicial, modos Detecção/Montagem, bloqueios de cada botão e respostas da IA.
 import { STEPS, SEQUENCES, MODELS, INSTRUMENTS, MSG } from './data.js';
 import { createPressView } from './press.js';
+import { shell, FOOT, bodyInitial, bodyDetect, bodyInstr, bodyInfo, bodyIdent, bodyAsmSel, bodyProgress, bodyGuide, dotsFor } from './hud.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -11,8 +12,10 @@ const S = {
   initialMenu: true,
   detMenu: false,
   instMenu: false,
-  listening: false,
-  voiceShown: false,
+  listening: false,      // gatilho esquerdo segurado
+  voiceOpen: false,      // barra de voz na tela
+  voiceRecording: false, // gravando o comando
+  voiceState: 'waiting',
   voiceText: '',
   voiceTone: '',
   voiceHint: true,
@@ -20,7 +23,11 @@ const S = {
   vlmDet: false,
   identBusy: false,
   ident: null,
-  instrument: 'caneca',
+  instrument: null,
+  panelsReady: false,  // a seleção de montagem já fechou: progresso e guia podem aparecer
+  progressClosed: false,
+  guideClosed: false,
+  identShown: false,
   asmOptions: false,
   seq: 0,
   pending: null,
@@ -64,22 +71,40 @@ function flash() {
 }
 
 // ---------- janelas ----------
-function makeWin(cls, { footer = true, closeYLabel = 'Fechar', footIcon = 'button-y' } = {}) {
-  const w = document.createElement('div');
-  w.className = `win hidden ${cls}`;
-  w.innerHTML = `
-    <div class="wbar">
-      <div class="l"><button data-act="win-tools" title="Ferramentas"><img src="assets/icons/settings.png" alt=""></button>
-        <button data-act="win-opacity" title="Transparência" class="eye" hidden><img src="assets/icons/eye.png" alt=""></button></div>
-      <img src="assets/icons/move.png" alt="" class="mover" title="Arraste para mover">
-      <div class="r"><button data-act="win-collapse" title="Recolher"><img src="assets/icons/chevrons-down.png" alt=""></button>
-        <button data-act="win-close" title="Fechar"><img src="assets/icons/circle-x.png" alt=""></button></div>
-    </div>
-    <div class="wbody"></div>
-    ${footer ? `<div class="wfoot"><span><img src="assets/icons/trigger-right-pressed.png" alt="">Seleção</span><span><img src="assets/icons/${footIcon}.png" alt="">${closeYLabel}</span></div>` : ''}`;
+function makeWin(cls, { foot = '', scale = true } = {}) {
+  const holder = document.createElement('div');
+  holder.innerHTML = shell({ cls: `${cls} hidden`, foot, scale });
+  const w = holder.firstElementChild;
   ui.vp.appendChild(w);
   enableDrag(w, $('.wbar', w));
+  enableScale(w);
   return w;
+}
+
+// Escala: segurar o botão e arrastar para fora aumenta, para dentro diminui (WindowBehavior + ResizeWindowOnDrag)
+function enableScale(win) {
+  const btn = $('[data-act="win-scale"]', win);
+  let start = null;
+  btn.addEventListener('pointerdown', (e) => {
+    if (btn.disabled) return;
+    e.preventDefault();
+    start = { x: e.clientX, y: e.clientY, s: Number(win.style.getPropertyValue('--s') || 1) };
+    btn.setPointerCapture(e.pointerId); btn.classList.add('scaling');
+  });
+  btn.addEventListener('pointermove', (e) => {
+    if (!start) return;
+    const d = (e.clientX - start.x) - (e.clientY - start.y);
+    const v = Math.max(0.75, Math.min(1.3, start.s + d / 400));
+    win.style.setProperty('--s', v.toFixed(3));
+  });
+  btn.addEventListener('pointerup', () => {
+    if (!start) return;
+    const v = Number(win.style.getPropertyValue('--s') || 1);
+    btn.classList.remove('scaling');
+    if (Math.abs(v - start.s) < 0.01) log('Escala: segure o botão e arraste para fora para aumentar, ou para dentro para diminuir.', 'ResizeWindowOnDrag');
+    else log(`Janela em ${Math.round(v * 100)}% do tamanho.`, 'ResizeWindowOnDrag.OnDrag → limites mínimo e máximo do frame');
+    start = null;
+  });
 }
 
 function enableDrag(win, handle) {
@@ -103,7 +128,7 @@ function enableDrag(win, handle) {
     win.style.top = `${start.t + e.clientY - start.y}px`;
   });
   handle.addEventListener('pointerup', () => {
-    if (start) log('Você moveu uma janela arrastando pela barra de cima.', 'WorldSpacePanelDragHandle.OnDrag');
+    if (start) log(win.classList.contains('anchored') ? 'Janela ancorada movida para outro lugar fixo.' : 'Você moveu a janela arrastando pela barra de cima.', 'WorldSpacePanelDragHandle.OnDrag');
     start = null;
     handle.style.cursor = '';
   });
@@ -112,149 +137,54 @@ function enableDrag(win, handle) {
 function show(win, on) { win.classList.toggle('hidden', !on); }
 
 // ---------- conteúdo das janelas ----------
-function renderInitial() {
-  const det = S.mode === 'Detecção';
-  $('.wbody', ui.wInitial).innerHTML = `
-    <div style="font-weight:700;font-size:16px;letter-spacing:2px;margin-bottom:16px;display:flex;align-items:center;gap:10px">
-      <span style="color:#3ea2e8">◇</span> SELECIONAR O MODO DE OPERAÇÃO</div>
-    <div class="switch">
-      <button class="${det ? 'on' : ''}" data-act="mode" data-mode="Detecção"><b>Detecção</b><small>Identificação de objetos</small></button>
-      <div class="knob ${det ? '' : 'right'}"><i></i></div>
-      <button class="${det ? '' : 'on'}" data-act="mode" data-mode="Montagem"><b>Montagem</b><small>Processo guiado</small></button>
-    </div>`;
-}
-
-function renderDetect() {
-  const m = S.detMethod;
-  const vlmOk = S.vlmDet && !S.identBusy;
-  $('.wbody', ui.wDetect).innerHTML = `
-    <div class="htitle">Modos de detecção</div>
-    <div class="hrow" style="background:var(--panel2);padding:5px;border-radius:8px">
-      ${['AprilTag', 'None', 'YOLO'].map((x) => `<button class="hbtn ${m === x ? 'on' : ''}" style="flex:1;height:46px;font-size:16px" data-act="det" data-m="${x}">${x}</button>`).join('')}
-    </div>
-    <div style="background:var(--panel2);border-radius:8px;margin-top:8px;padding:12px 16px;display:flex;gap:14px;align-items:center">
-      <button class="toggle ${S.vlmDet ? 'on' : ''}" data-act="vlm-det" aria-label="Ligar IA"></button>
-      <div><div style="font-weight:700;font-size:17px">VLM</div><div style="font-weight:700;font-size:11px;letter-spacing:1px;color:var(--text2)">HABILITAR CAPTURA</div></div>
-    </div>
-    <div class="hrow" style="margin-top:8px">
-      <button class="hbtn" style="flex:1;height:46px;font-size:12px" data-act="ident-select" ${vlmOk ? '' : 'disabled'}>Selecionar<br>identificação</button>
-      <button class="hbtn" style="flex:1;height:46px;font-size:12px" data-act="ident-cancel" ${S.identBusy ? '' : 'disabled'}>Cancelar<br>análise</button>
-    </div>
-    <div class="hrow" style="margin-top:7px">
-      <button class="hbtn" style="flex:1;height:42px;font-size:12px" data-act="ident-details" ${S.ident ? '' : 'disabled'}>Abrir detalhes</button>
-      <button class="hbtn" style="flex:1;height:42px;font-size:12px" data-act="ident-result" ${S.vlmDet ? '' : 'disabled'}>Ver resultado</button>
-    </div>`;
-}
-
+function renderInitial() { $('.wbody', ui.wInitial).innerHTML = bodyInitial(S.mode === 'Detecção'); }
+function renderDetect() { $('.wbody', ui.wDetect).innerHTML = bodyDetect({ method: S.detMethod, vlm: S.vlmDet, busy: S.identBusy, hasResult: !!S.ident }); }
 function renderInstr() {
-  const it = INSTRUMENTS[S.instrument];
-  $('.wbody', ui.wInstr).innerHTML = `
-    <div class="htitle" style="font-size:14px;letter-spacing:2px">Selecionar instrumento</div>
-    ${Object.entries(INSTRUMENTS).map(([k, v]) => `<button class="hbtn ${k === S.instrument ? 'on' : ''}" style="width:100%;height:38px;font-size:16px;text-transform:none;margin-bottom:7px" data-act="instr" data-k="${k}">${v.name}</button>`).join('')}
-    <div class="htitle" style="font-size:14px;letter-spacing:2px;margin-top:14px">Info do objeto</div>
-    <div class="mono" style="font-size:11.5px;line-height:1.45">
-      ${[['NOME', it.name], ['DESCRIÇÃO', it.desc], ['ESPECIFICAÇÕES', it.spec], ['ID', it.id]]
-    .map(([a, b]) => `<div style="display:flex;gap:10px;padding:5px 0;border-bottom:1px solid #2b3440"><span style="width:96px;flex:none;color:var(--text2)">${a}</span><span>${b}</span></div>`).join('')}
-    </div>`;
+  $('.wbody', ui.wInstr).innerHTML = bodyInstr(S.instrument);
+  $('.wbody', ui.wInfo).innerHTML = bodyInfo(S.instrument);
 }
-
-function renderIdent() {
-  const r = S.ident;
-  const busy = S.identBusy;
-  $('.wbody', ui.wIdent).innerHTML = `
-    <div class="ghead"><span class="i">i</span><div class="mono" style="font-size:12.5px"><b>Guia de captura</b><div>Identificação via VLM</div></div></div>
-    <div class="chips" style="margin-top:10px">
-      <div class="dark"><span>Resultado</span><b>${busy ? '…' : r ? INSTRUMENTS[r.k].name : 'indefinido'}</b></div>
-      <div class="${busy || !r ? 'dark' : r.c >= 80 ? '' : 'amber'}"><span>Confiança</span><b>${busy ? '…' : r ? `${r.c}%` : '0%'}</b></div>
-    </div>
-    <div class="mono" style="text-align:center;font-size:12px;margin-top:10px;color:var(--text2)">${busy ? 'Analisando a imagem…' : r ? 'Use Menu de detecção > Abrir detalhes.' : 'Clique o joystick direito para capturar.'}</div>`;
-}
+function renderIdent() { $('.wbody', ui.wIdent).innerHTML = bodyIdent({ busy: S.identBusy, result: S.ident }); }
 
 function seqStepNumbers() { return SEQUENCES[S.seq].steps; }
 function total() { return seqStepNumbers().length; }
 function stepData() { return STEPS[seqStepNumbers()[S.step - 1] - 1]; }
 
 function renderAsmSel() {
-  const changing = S.pending !== null && S.pending !== S.seq;
-  const busy = S.vstate === 'sending' || S.vstate === 'validating';
-  $('.wbody', ui.wAsmSel).innerHTML = `
-    <div class="htitle">Seleção de montagem</div>
-    <div style="background:var(--panel2);border-radius:8px;padding:12px 14px;display:flex;gap:12px;align-items:center">
-      <button class="toggle ${S.vlmAsm ? 'on' : ''}" data-act="vlm-asm" aria-label="Montagem assistida"></button>
-      <div><div style="font-weight:700;font-size:17px">VLM</div><div style="font-size:12px;color:var(--text2);font-weight:600">montagem assistida ${S.vlmAsm ? 'ativada' : 'desativada'}</div></div>
-      ${S.vlmAsm ? `<select class="hsel" data-act="model" style="margin-left:auto" ${busy ? 'disabled' : ''}>${MODELS.map((m, i) => `<option value="${i}" ${i === S.model ? 'selected' : ''}>${m}</option>`).join('')}</select>` : ''}
-    </div>
-    <div style="background:#2c3a3c;border-radius:8px;margin-top:8px;padding:10px;text-align:center">
-      <select class="hsel" data-act="seq" style="width:100%;font-size:17px;background:transparent;text-align:center" ${busy ? 'disabled' : ''}>
-        ${SEQUENCES.map((q, i) => `<option value="${i}" style="background:#1b222b" ${i === (S.pending ?? S.seq) ? 'selected' : ''}>${q.name}</option>`).join('')}
-      </select>
-    </div>
-    <div class="hrow" style="margin-top:8px">
-      <button class="hbtn" style="flex:1;height:54px;font-size:15px" data-act="asm-start">${changing ? 'Trocar' : 'Continuar'}</button>
-      <button class="hbtn" style="flex:1;height:54px;font-size:15px" data-act="asm-restart" ${S.started && !changing && !busy ? '' : 'disabled'}>Reiniciar</button>
-      <button class="hbtn" style="flex:1;height:54px;font-size:15px" data-act="asm-cancel" ${changing ? '' : 'disabled'}>Cancelar</button>
-    </div>`;
+  $('.wbody', ui.wAsmSel).innerHTML = bodyAsmSel({ vlm: S.vlmAsm, model: S.model, seq: S.seq, pending: S.pending, started: S.started, busy: isValidating() });
 }
 
 function statusInfo() {
   const v = S.vstate;
-  if (S.completed) return [MSG.completed, 'green', '✓'];
-  if (v === 'sending') return [`Enviando imagem ao ${MODELS[S.model]}...`, '', '⛶'];
-  if (v === 'validating') return [MSG.validating, '', '⛶'];
-  if (v === 'approved') return [MSG.approved, 'green', '✓'];
-  if (v === 'rejected') return [MSG.rejected, 'red', '⛶'];
-  if (v === 'uncertain') return [MSG.uncertain, 'amber', '⛶'];
-  if (v === 'failed') return [MSG.failed, 'red', '⛶'];
-  return [S.vlmAsm ? MSG.capture : MSG.offline, '', '⛶'];
+  if (S.completed) return [MSG.completed, 'green'];
+  if (v === 'sending') return [`Enviando imagem ao ${MODELS[S.model]}...`, ''];
+  if (v === 'validating') return [MSG.validating, ''];
+  if (v === 'approved') return [MSG.approved, 'green'];
+  if (v === 'rejected') return [MSG.rejected, 'red'];
+  if (v === 'uncertain') return [MSG.uncertain, 'amber'];
+  if (v === 'failed') return [MSG.failed, 'red'];
+  return [S.vlmAsm ? MSG.capture : MSG.offline, ''];
 }
 
 function renderProgress() {
-  const [msg, tone, icon] = statusInfo();
-  const t = total();
-  const c = S.chips || { extra: 0, aus: 0, conf: null };
-  const confTone = c.conf == null ? 'dark' : c.conf >= 80 ? '' : c.conf >= 50 ? 'amber' : 'red';
-  const dots = seqStepNumbers().map((_, i) => {
-    const n = i + 1;
-    const done = S.validated.has(n) || (S.completed) || (n < S.step);
-    const cur = n === S.step && !S.completed;
-    return `<i class="${cur ? 'cur' : done ? 'done' : ''}"></i>`;
-  }).join('');
-  const busy = S.vstate === 'sending' || S.vstate === 'validating';
-  $('.wbody', ui.wProgress).innerHTML = `
-    <div style="display:flex;align-items:center;gap:12px">
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
-      <div class="mono" style="font-size:12px;line-height:1.35"><div style="color:var(--text2)">Montagem selecionada</div><b>${SEQUENCES[S.seq].name}</b></div>
-      <div class="counter ${S.completed ? 'done' : ''}">${S.step} de ${t}</div>
-    </div>
-    <div class="statusbar ${tone}" style="margin-top:10px">${icon}&nbsp; ${msg}</div>
-    <div class="chips">
-      <div class="${c.aus && c.aus > 0 ? '' : ''}"><span>Peças Extras</span><b>${c.extra}</b></div>
-      <div class="${c.aus > 0 ? 'amber' : ''}"><span>Peças Ausentes</span><b>${c.aus}</b></div>
-      <div class="${confTone}"><span>Confiança</span><b>${c.conf == null ? '–' : `${c.conf}%`}</b></div>
-    </div>
-    <div class="stepbox"><small>${S.completed ? 'Próximo passo' : 'Passo atual'}</small>${S.completed ? 'Concluir a montagem' : stepData().text}</div>
-    <div class="navrow">
-      <button data-act="prev" ${S.step <= 1 || busy ? 'disabled' : ''} aria-label="Passo anterior">‹</button>
-      <div class="dots">${dots}</div>
-      <button data-act="next" ${S.completed || busy ? 'disabled' : ''} aria-label="Próximo passo">›</button>
-    </div>`;
+  const [msg, tone] = statusInfo();
+  $('.wbody', ui.wProgress).innerHTML = bodyProgress({
+    seqName: SEQUENCES[S.seq].name, step: S.step, total: total(), msg, tone, chips: S.chips,
+    text: S.completed ? 'Todos os passos foram realizados. A montagem foi finalizada.' : stepData().text,
+    completed: S.completed, busy: isValidating(), dots: dotsFor(total(), S.step, S.validated, S.completed),
+  });
 }
 
 function renderGuide() {
-  const st = stepData();
-  $('.wbody', ui.wGuide).innerHTML = `
-    <div class="ghead"><span class="i">i</span><div class="mono" style="font-size:12.5px;line-height:1.35"><b>Guia Visual</b><div>Resultado esperado para o passo ${S.step}</div></div></div>
-    <div class="gbody"><img src="${st.img}" alt="Resultado esperado do passo"><div class="gtip"><small>Dica de montagem</small>${st.text}</div></div>
-    <div class="ghints"><span><i>R</i>Capturar</span><span><i>X</i>Repetir</span><span><i>B</i>Avançar</span></div>`;
+  $('.wbody', ui.wGuide).innerHTML = bodyGuide({ step: seqStepNumbers()[S.step - 1], completed: S.completed });
 }
 
 function renderVoice() {
-  ui.voice.classList.toggle('hidden', !(S.listening || S.voiceShown));
-  $('.voice-hint', ui.voice).style.display = S.voiceHint && S.listening ? 'flex' : 'none';
+  ui.voice.classList.toggle('hidden', !S.voiceOpen);
+  $('.voice-hint', ui.voice).style.display = S.voiceOpen && S.voiceState === 'waiting' && S.voiceHint ? 'flex' : 'none';
   const strip = $('.voice-strip', ui.voice);
-  strip.classList.toggle('listening', S.listening);
-  strip.style.background = S.voiceTone === 'ok' ? 'var(--green)' : S.voiceTone === 'warn' ? 'var(--amber)' : '';
-  $('.vtext', strip).textContent = S.listening ? 'Ouvindo comando...' : S.voiceText || 'Aguardando comando de voz...';
+  strip.classList.toggle('listening', S.voiceState === 'listening');
+  strip.dataset.tone = S.voiceTone;
+  $('.vtext', strip).textContent = S.voiceText;
 }
 
 function renderState() {
@@ -273,27 +203,46 @@ function renderState() {
 
 function render() {
   const det = S.mode === 'Detecção';
+  const home = S.initialMenu;
   ui.vp.classList.toggle('assembly', !det);
-  ui.tag.innerHTML = `VISÃO DO ÓCULOS · <b>${S.mode.toUpperCase()}</b>`;
-  ui.reticle.style.display = det && !S.initialMenu ? '' : 'none';
+  ui.tag.innerHTML = `VISÃO DO ÓCULOS · <b>${home ? 'MENU INICIAL' : S.mode.toUpperCase()}</b>`;
+  // com o menu inicial aberto, só ele fica na visão (InitialMenuController.SetMenuVisibility)
+  // no menu de instrumentos e gravando voz, o overlay de detecção sai da visão (ApplyInstrumentMenuRoots / ApplyVoiceListeningRoots)
+  const overlay = det && !home && !S.instMenu && !S.voiceRecording;
+  ui.reticle.style.display = overlay ? '' : 'none';
   document.getElementById('reticleText').textContent = S.detMethod === 'None' ? 'Nenhum método de detecção ativo' : `Detectando · ${S.detMethod}`;
-  ui.yolo.classList.toggle('show', det && S.detMethod === 'YOLO' && !S.initialMenu);
-  ui.chip.style.display = det ? '' : 'none';
-  ui.chip.innerHTML = det
-    ? `<i style="background:${S.detMethod === 'None' ? 'var(--neutral)' : 'var(--green)'}"></i>${S.detMethod === 'AprilTag' ? 'AprilTag: procurando etiquetas' : S.detMethod === 'YOLO' ? 'YOLO: ligada' : 'Detecção desligada'}`
-    : '';
+  ui.yolo.classList.toggle('show', overlay && S.detMethod === 'YOLO');
 
-  renderInitial(); show(ui.wInitial, S.initialMenu);
-  renderDetect(); show(ui.wDetect, det && S.detMenu);
-  renderInstr(); show(ui.wInstr, det && S.instMenu);
-  renderIdent(); show(ui.wIdent, det && S.vlmDet && (S.identBusy || S.ident !== null || S.identShown));
-  renderAsmSel(); show(ui.wAsmSel, !det && S.asmOptions);
-  renderProgress(); show(ui.wProgress, !det);
-  renderGuide(); show(ui.wGuide, !det);
-  show(ui.wGuide3d, !det);
-  if (guide3d && !det) guide3d.setStep(S.completed ? 6 : seqStepNumbers()[S.step - 1]);
+  renderInitial(); show(ui.wInitial, home);
+  renderDetect(); show(ui.wDetect, !home && det && S.detMenu);
+  renderInstr(); show(ui.wInstr, !home && det && S.instMenu); show(ui.wInfo, !home && det && S.instMenu && !!S.instrument);
+  renderIdent(); show(ui.wIdent, !home && det && S.identShown);
+  renderAsmSel(); show(ui.wAsmSel, !home && !det && S.asmOptions);
+  // progresso e guia só existem com a seleção de montagem fechada (ME3-21 §4.2)
+  const panels = !home && !det && !S.asmOptions && S.panelsReady && !S.progressClosed;
+  renderProgress(); show(ui.wProgress, panels);
+  renderGuide(); show(ui.wGuide, panels && !S.guideClosed);
+  show(ui.wGuide3d, panels);
+  if (guide3d && panels) guide3d.setStep(S.completed ? 6 : seqStepNumbers()[S.step - 1]);
   renderVoice();
   renderState();
+}
+
+// Ações que mexem na hierarquia de janelas
+function openHome() {
+  S.initialMenu = true;
+  closeVoice();
+  S.detMenu = false; S.instMenu = false; S.identShown = false;
+  if (S.asmOptions) { S.asmOptions = false; S.pending = null; }
+}
+function closeHome() {
+  S.initialMenu = false;
+  // na Montagem, volta para a seleção se ela ainda não foi fechada; senão, para o progresso
+  if (S.mode === 'Montagem' && !S.panelsReady) S.asmOptions = true;
+}
+function closeAsmOptions() {
+  S.asmOptions = false; S.pending = null;
+  S.panelsReady = true; S.progressClosed = false; S.guideClosed = false;
 }
 
 // ---------- botões dos controles ----------
@@ -301,32 +250,44 @@ function blocked(msg, dev) { toast(msg, 'warn'); log(msg, dev, 'warn'); }
 
 const INPUT = {
   lstick() {
-    if (S.listening) return blocked('Termine o comando de voz antes.', 'Router: bloqueado em VoiceListening');
-    S.initialMenu = !S.initialMenu;
-    log(S.initialMenu ? 'Menu inicial aberto.' : 'Menu inicial fechado.', `QuestInteractionRouter: LeftHand/thumbstickClicked → OnInitialMenuVisibilityRequested(${S.initialMenu})`);
+    if (S.listening) return blocked('Termine o comando de voz antes.', 'InitialMenuController: abertura bloqueada durante a gravação de voz');
+    if (S.initialMenu) {
+      closeHome();
+      log(S.mode === 'Montagem' && S.asmOptions ? 'Menu inicial fechado. A seleção de montagem voltou.' : 'Menu inicial fechado.', 'QuestInteractionRouter: LeftHand/thumbstickClicked → SetMenuVisibility(false)');
+    } else {
+      openHome();
+      log('Menu inicial aberto. As outras janelas fecharam.', 'SetMenuVisibility(true): esconde overlay de detecção, instrumentos, painéis da montagem e fecha o menu de opções');
+    }
   },
   Y() {
     if (S.initialMenu) return blocked('Feche o menu inicial primeiro.', 'Router: Y bloqueado com o menu inicial aberto');
-    if (S.listening) return blocked('Termine o comando de voz antes.', 'Router: bloqueado em VoiceListening');
+    if (S.listening) return blocked('Termine o comando de voz antes.', 'DetectionSettingsMenuController: menu bloqueado no modo de voz');
     if (S.mode === 'Detecção') {
+      if (S.instMenu) return blocked('Feche o menu de instrumentos primeiro (botão A).', 'Hierarquia ME3-21 §4.2: Y só abre a partir de Observando');
       S.detMenu = !S.detMenu;
-      log(S.detMenu ? 'Abriu os modos de detecção.' : 'Fechou os modos de detecção.', 'Router: LeftHand/secondaryButton → OnToggleDetectionMenuRequested');
+      if (S.detMenu) { closeVoice(); S.identShown = false; }
+      log(S.detMenu ? 'Abriu os modos de detecção.' : 'Fechou os modos de detecção.', 'Router: LeftHand/secondaryButton → DetectionSettingsMenuController.ToggleMenu()');
+    } else if (S.asmOptions) {
+      closeAsmOptions();
+      log('Fechou a seleção de montagem. O painel de progresso e o guia voltaram.', 'HideMenu(): IsAssemblyOptionsOpen = false → AssemblyProgressHud.SetWindowActive(true)');
     } else {
-      S.asmOptions = !S.asmOptions;
-      if (!S.asmOptions) S.pending = null;
-      log(S.asmOptions ? 'Abriu a seleção de montagem.' : 'Fechou a seleção de montagem.', 'Router: LeftHand/secondaryButton → OnToggleAssemblyOptionsRequested');
+      S.asmOptions = true;
+      log('Abriu a seleção de montagem. O progresso e o guia saem da visão enquanto ela estiver aberta.', 'ToggleMenu(): IsAssemblyOptionsOpen = true');
     }
   },
   A() {
     if (S.initialMenu) return blocked('Feche o menu inicial primeiro.', 'Router: A bloqueado com o menu inicial aberto');
     if (S.mode !== 'Detecção') return blocked('O botão A não tem função na Montagem.', 'Router: A bloqueado em AppMode.Assembly');
     if (S.listening) return blocked('Termine o comando de voz antes.', 'Router: bloqueado em VoiceListening');
+    if (S.detMenu) return blocked('Feche o menu de detecção primeiro (botão Y).', 'ARFlowCoordinator.ToggleManualMenu(): ignorado com o menu de detecção aberto');
     S.instMenu = !S.instMenu;
+    if (S.instMenu) { closeVoice(); S.identShown = false; }
     log(S.instMenu ? 'Abriu o menu de instrumentos.' : 'Fechou o menu de instrumentos.', 'Router: RightHand/primaryButton → ARFlowCoordinator.ToggleManualMenu()');
   },
   B() {
     if (S.mode !== 'Montagem') return log('O botão B não faz nada no modo Detecção.', 'Router: B ignorado em AppMode.Detection');
     if (S.initialMenu) return blocked('Feche o menu inicial primeiro.', 'Router: B bloqueado com o menu inicial aberto');
+    if (S.asmOptions) return blocked('Feche a seleção de montagem primeiro.', 'Router: Next Step bloqueado com as opções abertas');
     if (isValidating()) return blocked('Espere a IA terminar a análise.', 'AssemblyRuntimeManager: IsStepValidationInFlight');
     if (S.completed) return log('A montagem já foi concluída.', 'NextStep ignorado: IsAssemblyCompleted');
     next(true);
@@ -334,6 +295,7 @@ const INPUT = {
   X() {
     if (S.mode !== 'Montagem') return log('O botão X não faz nada no modo Detecção.', 'Router: X ignorado em AppMode.Detection');
     if (S.initialMenu) return blocked('Feche o menu inicial primeiro.', 'Router: X bloqueado com o menu inicial aberto');
+    if (S.asmOptions) return blocked('Feche a seleção de montagem primeiro.', 'Router: Repeat Step bloqueado com as opções abertas');
     if (isValidating()) return blocked('Espere a IA terminar a análise.', 'AssemblyRuntimeManager: IsStepValidationInFlight');
     S.stepDone = false; S.vstate = 'ready'; S.chips = null; S.completed = false; S.validated.delete(S.step);
     log(`Repetindo o passo ${S.step}.`, 'AssemblyRuntimeManager.RepeatCurrentStep()');
@@ -358,22 +320,24 @@ function next(manual) {
     log('Montagem concluída!', manual ? 'AssemblyRuntimeManager.NextStep() → CompleteCurrentStep() (avanço manual)' : 'AdvanceApprovedStep() → OnAssemblyCompleted', 'ok');
     return;
   }
-  S.step += 1; S.stepDone = false; S.chips = null;
-  if (manual) S.vstate = 'ready';
+  S.step += 1; S.stepDone = false;
+  // no avanço manual o painel limpa; na aprovação da IA, os números do veredito continuam na tela
+  if (manual) { S.vstate = 'ready'; S.chips = null; }
   log(`${manual ? 'Avançou' : 'A IA aprovou e o app avançou'} para o passo ${S.step}.`, manual ? 'AssemblyRuntimeManager.NextStep() (override manual)' : 'AssemblyRuntimeManager.AdvanceApprovedStep()', 'ok');
 }
 
 async function identify() {
-  if (S.detMenu) return blocked('Feche a janela de detecção para capturar.', 'Router: captura VLM só com o menu de detecção fechado');
+  if (S.detMenu) return blocked('Feche as opções com Continuar ou Fechar para capturar.', 'Router.RequestVlmCapture: IsDetectionMenuOpen');
+  if (S.instMenu) return blocked('Feche os menus e selecione Montagem ou Detecção para capturar.', 'Router.RequestVlmCapture: CanRequestOnDemandAnalysis = false');
   if (!S.vlmDet) return blocked('A IA está desligada. Ligue em Y › VLM Habilitar captura.', 'BaseARVlmIntegration: Captura ignorada: a VLM experimental está desligada.');
   if (S.identBusy) return blocked('Já existe uma análise em andamento. Aguarde o resultado.', 'BaseARVlmIntegration: IsRunning');
   flash();
-  S.identBusy = true; S.ident = null; S.identShown = true; render();
+  S.identBusy = true; S.ident = null; S.identShown = true; closeVoice(); render();
   log('Foto enviada para a IA identificar o objeto.', 'BaseARVlmIntegration.RequestCapture(Identification) → VlmRelayClient');
   await wait(1900);
   if (!S.identBusy) return;
   S.identBusy = false;
-  const k = S.instrument;
+  const k = S.voicePick === 'gasvent' ? 'gasvent' : 'caneca';
   S.ident = { k, c: 91 };
   log(`A IA identificou: ${INSTRUMENTS[k].name} (91%).`, 'VlmExperimentController: Success → ShowIdentifiedInstrument', 'ok');
   render();
@@ -411,32 +375,58 @@ async function validate() {
   render();
 }
 
-// voz (segurar o gatilho esquerdo)
+// voz: o primeiro toque no gatilho esquerdo só abre a barra; com a barra aberta, segurar grava
 let voiceTimer;
+function closeVoice() { clearTimeout(voiceTimer); S.voiceOpen = false; S.voiceRecording = false; }
+function voiceAutoClose() { clearTimeout(voiceTimer); voiceTimer = setTimeout(() => { closeVoice(); render(); }, 5000); }
+function setVoice(state, text, tone = '') { S.voiceOpen = true; S.voiceState = state; S.voiceText = text; S.voiceTone = tone; }
+
 function voiceDown() {
   if (S.mode !== 'Detecção') return blocked('O comando de voz só funciona no modo Detecção.', 'Router: gatilho esquerdo bloqueado em AppMode.Assembly');
   if (S.initialMenu) return blocked('Feche o menu inicial primeiro.', 'Router: push-to-talk bloqueado com o menu inicial aberto');
+  if (S.detMenu) return blocked('Feche o menu de detecção primeiro (botão Y).', 'Hierarquia ME3-21 §4.2: voz só a partir de Observando');
   if (S.listening) return;
+  S.listening = true;
+  if (!S.voiceOpen) {
+    setVoice('waiting', 'Aguardando comando de voz...');
+    voiceAutoClose();
+    log('A barra de voz abriu. Agora segure o gatilho esquerdo e fale.', 'BaseARVoicePushToTalkInput.StartPtt → VoiceFeedbackUI.OpenVoiceBar() (ainda não grava)');
+    render();
+    return;
+  }
   clearTimeout(voiceTimer);
-  S.listening = true; S.voiceShown = true; S.voiceTone = ''; S.detMenu = false;
-  log('Ouvindo… segure o gatilho e fale.', 'BaseARVoicePushToTalkInput → VoiceListening');
+  S.voiceRecording = true; S.detMenu = false;
+  setVoice('listening', 'Ouvindo comando de voz...');
+  log('Ouvindo… fale o nome do instrumento e solte o gatilho.', 'BaseARWhisperVoiceRecognizer.BeginPushToTalk → VoiceFeedbackUI.ShowRecordingStarted');
   render();
 }
+
 async function voiceUp() {
   if (!S.listening) return;
   S.listening = false;
-  S.voiceText = 'Processando comando...'; render();
-  await wait(700);
+  if (!S.voiceRecording) { render(); return; }
+  S.voiceRecording = false;
+  setVoice('processing', 'Processando voz...');
+  log('Processando o que foi falado.', 'BaseARWhisperVoiceRecognizer.EndPushToTalk → VoiceFeedbackUI.ShowProcessing');
+  render();
+  await wait(900);
+  if (!S.voiceOpen || S.voiceState !== 'processing') return;
   const pick = S.voicePick;
   if (pick === 'nada') {
-    S.voiceText = 'Comando de voz vazio ou não reconhecido.'; S.voiceTone = 'warn';
-    log('O app não entendeu o comando de voz.', 'VoiceInstrumentSelector: commandRejected', 'warn');
+    setVoice('result', 'Comando não reconhecido', 'red'); voiceAutoClose();
+    log('O app não entendeu o nome do instrumento.', 'VoiceInstrumentSelector → VoiceFeedbackUI.ShowCommandRejected', 'warn');
+  } else if (pick === 'ambiguo') {
+    setVoice('result', 'Comando ambíguo', 'amber'); voiceAutoClose();
+    log('O que foi falado serve para mais de um instrumento.', 'VoiceInstrumentSelector → VoiceFeedbackUI.ShowCommandAmbiguous', 'warn');
   } else {
-    S.instrument = pick; S.voiceText = `Selecionado: ${INSTRUMENTS[pick].name}`; S.voiceTone = 'ok'; S.instMenu = true;
-    log(`Comando “${pick === 'caneca' ? 'caneca' : 'válvula'}” entendido: ${INSTRUMENTS[pick].name} selecionado.`, `Whisper → VoiceInstrumentSelector.OnVoiceSelect → ARFlowCoordinator.OnManualInstrumentSelected(${INSTRUMENTS[pick].id})`, 'ok');
+    const wasOpen = S.instMenu;
+    const it = INSTRUMENTS[pick];
+    S.instrument = pick; S.instMenu = true; S.detMenu = false; S.identShown = false;
+    if (wasOpen) { setVoice('result', `Selecionado: ${it.name}`, 'green'); voiceAutoClose(); } else closeVoice();
+    log(`Comando entendido: ${it.name}. O menu de instrumentos mostra as informações dele.`,
+      `VoiceInstrumentSelector.OnVoiceSelect → InstrumentMenuController.ShowItemDetails(${it.id})${wasOpen ? '' : ' → SelectionMode.InstrumentMenu fecha a barra de voz'}`, 'ok');
   }
   render();
-  voiceTimer = setTimeout(() => { S.voiceShown = false; S.voiceText = ''; S.voiceTone = ''; render(); }, 5000);
 }
 
 function press(btn) {
@@ -455,12 +445,13 @@ function onAction(e) {
   switch (act) {
     case 'mode': {
       const m = t.dataset.mode;
-      if (m === S.mode) { S.initialMenu = false; log('Esse modo já estava ativo. O menu só fechou.', 'InitialMenuController: modo já ativo → SetMenuVisibility(false)'); break; }
-      S.mode = m; S.initialMenu = false; S.voiceShown = false; S.listening = false;
+      if (m === S.mode) { closeHome(); log('Esse modo já estava ativo. O menu só fechou.', 'InitialMenuController: modo já ativo → SetMenuVisibility(false)'); break; }
+      S.mode = m; S.initialMenu = false; closeVoice(); S.listening = false;
+      S.detMenu = false; S.instMenu = false; S.identShown = false;
       S.vstate = isValidating() ? 'ready' : S.vstate;
       if (m === 'Montagem') {
-        S.detMenu = false; S.instMenu = false; S.asmOptions = true; S.vlmAsm = false; S.pending = null;
-        log('Entrou no modo Montagem. A seleção de montagem abriu sozinha e a IA começou desligada.', 'ARFlowCoordinator.SetAppMode(Assembly) → abre seleção; assemblyValidationEnabled = false');
+        S.asmOptions = true; S.panelsReady = false; S.vlmAsm = false; S.pending = null;
+        log('Entrou no modo Montagem. Só a seleção de montagem abre; o progresso e o guia aparecem depois de Continuar.', 'OnAppModeChanged(Assembly) → ToggleMenu(); AssemblyProgressHud oculto até a seleção fechar');
       } else {
         S.asmOptions = false;
         log('Entrou no modo Detecção.', 'ARFlowCoordinator.SetAppMode(Detection)');
@@ -480,7 +471,7 @@ function onAction(e) {
       log(S.vlmDet ? 'Identificação por IA ligada.' : 'Identificação por IA desligada.', 'DetectionSetup.DetectionToggle → BaseARVlmIntegration.SetExperimentalEnabled');
       break;
     case 'ident-select':
-      S.detMenu = false; S.identShown = true;
+      S.detMenu = false;
       log('Identificação selecionada. Aponte para o objeto e clique no joystick direito.', 'DetectionSettingsMenuController.BeginVlmFromMenu(Identification) → CloseMenu()');
       break;
     case 'ident-cancel':
@@ -488,7 +479,9 @@ function onAction(e) {
       log('Análise cancelada.', 'BaseARVlmIntegration.Cancel()', 'warn');
       break;
     case 'ident-details':
-      S.detMenu = false; S.instMenu = true; S.instrument = S.ident.k;
+    case 'ident-open':
+      if (!S.ident) break;
+      S.detMenu = false; S.identShown = false; S.instMenu = true; S.instrument = S.ident.k;
       log(`Abrindo as informações de ${INSTRUMENTS[S.ident.k].name}.`, 'BaseARVlmIntegration.ShowIdentifiedInstrument()');
       break;
     case 'ident-result':
@@ -505,6 +498,7 @@ function onAction(e) {
       log(S.vlmAsm ? 'Montagem assistida ligada: a IA vai conferir cada passo.' : 'Montagem assistida desligada: avance com B.', `BaseARVlmIntegration.SetAssemblyValidationEnabled(${S.vlmAsm})`);
       break;
     case 'asm-start': {
+      if (isValidating()) return blocked('Espere a análise terminar.', 'DetectionSettingsMenuController: troca bloqueada durante a validação');
       const changing = S.pending !== null && S.pending !== S.seq;
       if (changing) {
         S.seq = S.pending; resetSeq();
@@ -512,7 +506,7 @@ function onAction(e) {
       } else {
         log(S.started ? 'Continuando a montagem.' : 'Montagem iniciada.', 'Iniciar/Continuar → CloseMenu()');
       }
-      S.pending = null; S.started = true; S.asmOptions = false;
+      S.started = true; closeAsmOptions();
       break;
     }
     case 'asm-restart':
@@ -532,19 +526,37 @@ function onAction(e) {
     case 'win-close':
       closeWin(win);
       break;
-    case 'win-collapse':
-      win.classList.toggle('collapsed');
-      log(win.classList.contains('collapsed') ? 'Janela recolhida.' : 'Janela aberta de novo.', 'WindowBehavior.RecoilButtonClicked()');
-      break;
+    case 'win-collapse': {
+      const c = win.classList.toggle('collapsed');
+      const sc = $('[data-act="win-scale"]', win);
+      if (!sc.dataset.fixed) sc.disabled = c;
+      log(c ? 'Janela recolhida: só a barra de cima fica na visão.' : 'Janela aberta de novo.', 'WindowBehavior.RecoilButtonClicked()');
+      return;
+    }
     case 'win-tools': {
-      const eye = $('.eye', win); eye.hidden = !eye.hidden;
-      log('A engrenagem mostra botões extras, como o da transparência.', 'WindowBehavior.toggletoolsbar()');
-      break;
+      const bar = $('.wtools', win); bar.hidden = !bar.hidden;
+      log(bar.hidden ? 'Funções extras escondidas.' : 'Funções extras: escala, ancoragem, foco e transparência.', 'WindowBehavior.toggletoolsbar()');
+      return;
+    }
+    case 'win-scale':
+      return;
+    case 'win-anchor': {
+      const on = win.classList.toggle('anchored'); t.classList.toggle('on', on);
+      if (!on) { win.classList.remove('focused'); $('[data-act="win-focus"]', win).classList.remove('on'); }
+      log(on ? 'Janela ancorada: fica fixa nesse lugar, mesmo se você virar a cabeça.' : 'Ancoragem desligada: a janela volta a acompanhar a sua cabeça.', 'WindowBehavior: anchorButton');
+      return;
+    }
+    case 'win-focus': {
+      if (!win.classList.contains('anchored')) return blocked('O foco só funciona com a ancoragem ligada.', 'ME3-21 §4.4: foco só faz sentido com ancoragem');
+      const on = win.classList.toggle('focused'); t.classList.toggle('on', on);
+      log(on ? 'Foco ligado (experimental): a janela vira para você de onde você estiver.' : 'Foco desligado.', 'WindowBehavior: focusButton');
+      return;
     }
     case 'win-opacity': {
-      const o = win.style.opacity === '0.55' ? '1' : '0.55'; win.style.opacity = o;
-      log(o === '1' ? 'Janela opaca de novo.' : 'Janela mais transparente.', 'WindowBehavior.ChangeOpacity()');
-      break;
+      const a = win.style.getPropertyValue('--alpha') === '0.71' ? '1' : '0.71';
+      win.style.setProperty('--alpha', a); t.classList.toggle('on', a !== '1');
+      log(a === '1' ? 'Transparência desligada.' : 'Janela mais transparente para ver o que está atrás.', 'WindowBehavior.ChangeOpacity(): 2 passos');
+      return;
     }
     default:
   }
@@ -567,12 +579,24 @@ function onChange(e) {
 }
 
 function closeWin(win) {
-  if (win === ui.wInitial) S.initialMenu = false;
-  else if (win === ui.wDetect) S.detMenu = false;
+  if (win === ui.wInitial) {
+    closeHome();
+    return log('Menu inicial fechado.', 'InitialMenuController: botão fechar do frame → SetMenuVisibility(false)');
+  }
+  if (win === ui.wDetect) S.detMenu = false;
   else if (win === ui.wInstr) S.instMenu = false;
-  else if (win === ui.wAsmSel) { S.asmOptions = false; S.pending = null; }
-  else if (win === ui.wIdent) { S.identShown = false; S.ident = null; }
-  else if (win === ui.wProgress || win === ui.wGuide) { win.classList.add('hidden'); log('Janela fechada. Aperte Y e Continuar para ver de novo.', 'WindowBehavior.CloseButton'); return; }
+  else if (win === ui.wInfo) S.instrument = null;
+  else if (win === ui.wIdent) S.identShown = false;
+  else if (win === ui.wAsmSel) {
+    closeAsmOptions();
+    return log('Seleção de montagem fechada. O painel de progresso e o guia voltaram.', 'HideMenu() → AssemblyProgressHud.SetWindowActive(true)');
+  } else if (win === ui.wProgress) {
+    S.progressClosed = true;
+    return log('Painel de progresso fechado. O guia visual fecha junto. Aperte Y e Continuar para ver de novo.', 'AssemblyProgressHud: CloseButton → SetWindowActive(false); AssemblyStepGuideHud acompanha');
+  } else if (win === ui.wGuide) {
+    S.guideClosed = true;
+    return log('Guia visual fechado. Ele volta quando a seleção de montagem fechar de novo.', 'WindowBehavior.CloseButton');
+  }
   log('Janela fechada.', 'WindowBehavior.CloseButton');
 }
 
@@ -603,10 +627,10 @@ export function controllerSVG(side) {
 function buildControllers() {
   ui.ctrl.innerHTML = `
     <div class="ctrl-col ctrl">${controllerSVG('L')}<h4>CONTROLE ESQUERDO</h4></div>
-    <div class="ctrl-help" id="ctrlHelp">Clique nos botões dos controles.<br><b>Gatilho esquerdo:</b> segure para falar.<br><b>Joystick:</b> clique para apertar.</div>
+    <div class="ctrl-help" id="ctrlHelp">Clique nos botões dos controles.<br><b>Gatilho esquerdo:</b> aperte uma vez e depois segure para falar.<br><b>Joystick:</b> clique para apertar.</div>
     <div class="ctrl-col ctrl">${controllerSVG('R')}<h4>CONTROLE DIREITO</h4></div>`;
   const help = {
-    lstick: 'Abre e fecha o menu inicial', Y: 'Abre e fecha o menu do modo', X: 'Repete o passo (Montagem)', ltrigger: 'Segure para dar um comando de voz (Detecção)',
+    lstick: 'Abre e fecha o menu inicial', Y: 'Abre e fecha o menu do modo', X: 'Repete o passo (Montagem)', ltrigger: 'Aperte para abrir a barra de voz; depois segure para falar (Detecção)',
     rstick: 'Captura uma imagem para a IA', B: 'Conclui o passo e avança (Montagem)', A: 'Menu de instrumentos (Detecção)', rtrigger: 'Seleciona o que o raio aponta',
   };
   ui.ctrl.querySelectorAll('.press').forEach((g) => {
@@ -629,19 +653,16 @@ export async function initSimulator() {
     vp: $('#viewport'), log: $('#log'), state: $('#stateGrid'), toast: $('#toast'), flash: $('#flash'),
     tag: $('#vpTag'), reticle: $('#reticle'), yolo: $('#yoloBox'), ctrl: $('#controllers'),
   };
-  ui.chip = document.createElement('div');
-  ui.chip.className = 'status-chip';
-  Object.assign(ui.chip.style, { position: 'absolute', left: '14px', bottom: '14px', zIndex: 31 });
-  ui.vp.appendChild(ui.chip);
-
-  ui.wInitial = makeWin('w-initial', { footIcon: 'button-y' });
-  $('.wfoot span:last-child', ui.wInitial).innerHTML = '<span style="font-family:var(--mono);font-size:11px;border:1.5px solid #fff;border-radius:50%;width:17px;height:17px;display:inline-grid;place-items:center">L</span>Fechar';
-  ui.wDetect = makeWin('w-detect');
-  ui.wInstr = makeWin('w-instr', { footer: false });
-  ui.wIdent = makeWin('ident-card', { footer: false });
-  ui.wAsmSel = makeWin('w-asmsel');
-  ui.wProgress = makeWin('w-progress');
-  ui.wGuide = makeWin('w-guide');
+  ui.wInitial = makeWin('w-initial', { foot: FOOT.initial });
+  ui.wDetect = makeWin('w-detect', { foot: FOOT.menu });
+  ui.wInstr = makeWin('w-instr');
+  ui.wInfo = makeWin('w-info');
+  ui.wIdent = makeWin('w-ident', { foot: FOOT.capture });
+  ui.wAsmSel = makeWin('w-asmsel', { foot: FOOT.menu });
+  // os painéis da montagem não mudam de tamanho (ME3-35: SetScaleEnabled(false))
+  ui.wProgress = makeWin('w-progress', { scale: false });
+  ui.wGuide = makeWin('w-guide', { foot: FOOT.guide, scale: false });
+  [ui.wProgress, ui.wGuide].forEach((w) => { $('[data-act="win-scale"]', w).dataset.fixed = '1'; });
 
   ui.wGuide3d = document.createElement('div');
   ui.wGuide3d.className = 'win w-guide3d hidden';
@@ -652,13 +673,18 @@ export async function initSimulator() {
   ui.voice = document.createElement('div');
   ui.voice.className = 'voicebar hidden';
   ui.voice.innerHTML = `
-    <div class="voice-hint">Aperte e segure <img src="assets/icons/trigger-right.png" style="width:18px;transform:scaleX(-1)" alt="gatilho esquerdo"> para enviar um comando de voz.
-      <button data-act="voice-hide">Não mostrar novamente</button></div>
-    <div class="voice-strip"><span style="font-size:10px;font-weight:700;color:#555">MIC</span><span class="mic"></span><b class="vtext">Ouvindo comando...</b>
-      <span class="wave">${'<i></i>'.repeat(9)}</span></div>`;
+    <div class="voice-hint"><span>Aperte e segure</span><img src="assets/icons/lt.png" alt="gatilho esquerdo"><span>para enviar um comando de voz.</span>
+      <button data-act="voice-hide">Não mostrar novamente</button><button class="vclose" data-act="voice-close" aria-label="Fechar aviso"><img src="assets/icons/close-red.png" alt=""></button></div>
+    <div class="voice-strip"><span class="miclbl">MIC</span><span class="mic"></span><b class="vtext"></b>
+      <span class="wave">${'<i></i>'.repeat(13)}</span></div>`;
   ui.vp.appendChild(ui.voice);
   ui.voice.addEventListener('click', (e) => {
-    if (e.target.closest('[data-act="voice-hide"]')) { S.voiceHint = false; log('O aviso do comando de voz não vai mais aparecer.', 'VoiceFeedbackUI: não mostrar novamente'); render(); }
+    const t = e.target.closest('[data-act]');
+    if (!t) return;
+    S.voiceHint = false;
+    if (t.dataset.act === 'voice-hide') log('O aviso do comando de voz não aparece mais até fechar o app.', 'VoiceFeedbackUI.SuppressHintForSession');
+    else log('Aviso do comando de voz fechado.', 'VoiceFeedbackUI.DismissHint');
+    render();
   });
 
   ui.vp.addEventListener('click', onAction);
@@ -672,7 +698,7 @@ export async function initSimulator() {
     const b = e.target.closest('button'); if (!b) return;
     S.nextAI = b.dataset.k; $('#aiPick').querySelectorAll('button').forEach((x) => x.classList.toggle('sel', x === b));
   });
-  const vp = [['caneca', '“caneca”'], ['gasvent', '“válvula”'], ['nada', 'algo que o app não entende']];
+  const vp = [['caneca', '“caneca”'], ['gasvent', '“válvula”'], ['ambiguo', 'algo que serve para os dois'], ['nada', 'algo que o app não entende']];
   $('#voicePick').innerHTML = vp.map(([k, l]) => `<button data-k="${k}" class="${k === S.voicePick ? 'sel' : ''}">${l}</button>`).join('');
   $('#voicePick').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -680,13 +706,18 @@ export async function initSimulator() {
   });
 
   // atalhos
+  const base = () => {
+    closeVoice();
+    Object.assign(S, { initialMenu: false, detMenu: false, instMenu: false, identShown: false, identBusy: false, asmOptions: false, pending: null, progressClosed: false, guideClosed: false });
+  };
   const presets = {
-    'Abrir o app': () => Object.assign(S, { mode: 'Detecção', initialMenu: true, detMenu: false, instMenu: false, detMethod: 'AprilTag', vlmDet: false, identShown: false, ident: null }),
-    'Detecção com YOLO': () => Object.assign(S, { mode: 'Detecção', initialMenu: false, detMenu: true, instMenu: false, detMethod: 'YOLO' }),
-    'Identificar com IA': () => Object.assign(S, { mode: 'Detecção', initialMenu: false, detMenu: true, instMenu: false, vlmDet: true }),
-    'Escolher a montagem': () => { Object.assign(S, { mode: 'Montagem', initialMenu: false, asmOptions: true, vlmAsm: false, pending: null, started: false, seq: 0 }); resetSeq(); },
-    'Montar com IA': () => { Object.assign(S, { mode: 'Montagem', initialMenu: false, asmOptions: false, vlmAsm: true, started: true, seq: 0 }); resetSeq(); S.step = 3; S.validated = new Set([1, 2]); },
-    'Montagem concluída': () => { Object.assign(S, { mode: 'Montagem', initialMenu: false, asmOptions: false, started: true, seq: 0 }); resetSeq(); S.step = 6; S.validated = new Set([1, 2, 3, 4, 5, 6]); S.completed = true; },
+    'Abrir o app': () => { base(); Object.assign(S, { mode: 'Detecção', initialMenu: true, detMethod: 'AprilTag', vlmDet: false, ident: null, instrument: null, panelsReady: false, started: false }); },
+    'Detecção com YOLO': () => { base(); Object.assign(S, { mode: 'Detecção', detMenu: true, detMethod: 'YOLO' }); },
+    'Identificar com IA': () => { base(); Object.assign(S, { mode: 'Detecção', vlmDet: true, identShown: true, ident: { k: 'caneca', c: 91 } }); },
+    'Escolher a montagem': () => { base(); Object.assign(S, { mode: 'Montagem', asmOptions: true, panelsReady: false, vlmAsm: false, started: false, seq: 0 }); resetSeq(); },
+    'Montagem iniciada': () => { base(); Object.assign(S, { mode: 'Montagem', panelsReady: true, vlmAsm: false, started: true, seq: 0 }); resetSeq(); },
+    'Montar com IA': () => { base(); Object.assign(S, { mode: 'Montagem', panelsReady: true, vlmAsm: true, started: true, seq: 0 }); resetSeq(); S.step = 3; S.validated = new Set([1, 2]); },
+    'Montagem concluída': () => { base(); Object.assign(S, { mode: 'Montagem', panelsReady: true, started: true, seq: 0 }); resetSeq(); S.step = 6; S.validated = new Set([1, 2, 3, 4, 5, 6]); S.completed = true; },
   };
   $('#presets').innerHTML = Object.keys(presets).map((k) => `<button>${k}</button>`).join('');
   $('#presets').addEventListener('click', (e) => {

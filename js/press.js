@@ -23,6 +23,14 @@ const EXPLODE = {
   tampa_frontal: [0.17, 0, 0],
   manivela: [0.24, 0.03, 0],
   pegador: [0.31, 0.03, 0],
+  porca_1: [-0.07, 0.075, 0],
+  porca_2: [-0.07, 0.075, 0],
+  parafuso_tampa_1: [0.235, 0, 0],
+  parafuso_tampa_2: [0.235, 0, 0],
+  parafuso_tampa_3: [0.235, 0, 0],
+  parafuso_tampa_4: [0.235, 0, 0],
+  parafuso_manivela: [0.3, 0.03, 0],
+  parafuso_pegador: [0.39, 0.03, 0],
 };
 
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);

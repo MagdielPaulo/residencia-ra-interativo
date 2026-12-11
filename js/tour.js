@@ -2,25 +2,17 @@
 import { STEPS, MSG } from './data.js';
 import { createPressView } from './press.js';
 import { controllerSVG } from './simulator.js';
+import { shell, FOOT, bodyInitial, bodyDetect, bodyIdent, bodyAsmSel, bodyProgress, bodyGuide, dotsFor } from './hud.js';
 
-const frame = (body, { w = 420, style = '', foot = true } = {}) => `
-  <div class="win" style="width:${w}px;${style}">
-    <div class="wbar"><div class="l"><img src="assets/icons/settings.png" alt=""></div><img src="assets/icons/move.png" alt="">
-      <div class="r"><img src="assets/icons/chevrons-down.png" alt=""><img src="assets/icons/circle-x.png" alt=""></div></div>
-    <div class="wbody">${body}</div>
-    ${foot ? '<div class="wfoot"><span><img src="assets/icons/trigger-right-pressed.png" alt="">Seleção</span><span><img src="assets/icons/button-y.png" alt="">Fechar</span></div>' : ''}
-  </div>`;
+// As cenas do tour são desenhadas em 1000×620 e encolhidas para caber no palco.
+const scene = (html) => `<div class="tscene">${html}</div>`;
+const at = (left, top, width, extra = '') => `left:${left}px;top:${top}px;width:${width}px;${extra}`;
 
-const progressBody = (n, msg, tone = '') => `
-  <div style="display:flex;align-items:center;gap:10px"><div class="mono" style="font-size:12px;line-height:1.35"><div style="color:var(--text2)">Montagem selecionada</div><b>Mini Arbor Press</b></div>
-    <div class="counter ${n > 6 ? 'done' : ''}">${Math.min(n, 6)} de 6</div></div>
-  <div class="statusbar ${tone}" style="margin-top:10px">⛶&nbsp; ${msg}</div>
-  <div class="stepbox"><small>Passo atual</small>${STEPS[Math.min(n, 6) - 1].text}</div>
-  <div class="navrow"><button>‹</button><div class="dots">${[1, 2, 3, 4, 5, 6].map((i) => `<i class="${i < n ? 'done' : i === n ? 'cur' : ''}"></i>`).join('')}</div><button>›</button></div>`;
-
-const guideBody = (n) => `
-  <div class="ghead"><span class="i">i</span><div class="mono" style="font-size:12px"><b>Guia Visual</b><div>Resultado esperado para o passo ${n}</div></div></div>
-  <div class="gbody"><img src="${STEPS[n - 1].img}" alt="" style="width:170px"><div class="gtip"><small>Dica de montagem</small>${STEPS[n - 1].text}</div></div>`;
+const progress = (n, msg, tone = '', chips = null) => bodyProgress({
+  seqName: 'Mini Arbor Press', step: Math.min(n, 6), total: 6, msg, tone, chips,
+  text: n > 6 ? 'Todos os passos foram realizados. A montagem foi finalizada.' : STEPS[n - 1].text,
+  completed: n > 6, dots: dotsFor(6, Math.min(n, 6), new Set(), n > 6),
+});
 
 export const CHAPTERS = [
   {
@@ -31,48 +23,54 @@ export const CHAPTERS = [
   },
   {
     eyebrow: 'Capítulo 2', title: 'Tudo começa no menu inicial',
-    text: 'Quando o app abre, aparece o menu inicial. Nele você escolhe o modo. Para abrir esse menu de novo a qualquer momento, clique no joystick esquerdo.',
-    bullets: ['O lado verde mostra o modo em uso.', 'Para escolher, aponte o raio do controle direito e aperte o gatilho.'],
+    text: 'Quando o app abre, só o menu inicial aparece. Nele você escolhe o modo. Para voltar a ele a qualquer momento, clique no joystick esquerdo: o menu inicial abre e as outras janelas fecham.',
+    bullets: ['O lado verde mostra o modo em uso.', 'Para escolher, aponte o raio do controle direito e aperte o gatilho.', 'Escolher o modo que já está ativo só fecha o menu.'],
     visual: 'modes', preset: 'Abrir o app',
   },
   {
-    eyebrow: 'Capítulo 3', title: 'Oito botões controlam tudo',
+    eyebrow: 'Capítulo 3', title: 'Todas as janelas têm os mesmos controles',
+    text: 'A barra de cima de cada janela funciona como uma barra de tarefas. A engrenagem mostra mais quatro botões, logo acima da janela.',
+    bullets: ['<b>Escala:</b> segure e arraste para aumentar ou diminuir. <b>Ancoragem:</b> fixa a janela no lugar.', '<b>Foco:</b> com a ancoragem ligada, a janela vira para você. <b>Transparência:</b> deixa ver o que está atrás.', '<b>Mover</b> pelo centro da barra, <b>recolher</b> e <b>fechar</b> à direita.'],
+    visual: 'frame', preset: 'Detecção com YOLO',
+  },
+  {
+    eyebrow: 'Capítulo 4', title: 'Oito botões controlam tudo',
     text: 'Cada botão tem uma função fixa. Alguns só funcionam em um dos modos, e o app avisa quando um botão não pode ser usado naquele momento.',
     bullets: ['<b>Joystick esquerdo:</b> menu inicial. <b>Y:</b> menu do modo.', '<b>A:</b> instrumentos. <b>Gatilho esquerdo:</b> voz.', '<b>B:</b> avança. <b>X:</b> repete. <b>Joystick direito:</b> captura para a IA.'],
     stage: 'plain', visual: 'controls', preset: 'Abrir o app',
   },
   {
-    eyebrow: 'Capítulo 4', title: 'Detecção: o óculos reconhece o que está à sua frente',
-    text: 'No modo Detecção, o botão Y abre a escolha do tipo de reconhecimento. O AprilTag lê etiquetas impressas coladas nos objetos. O YOLO reconhece objetos comuns direto pela câmera.',
-    bullets: ['AprilTag e YOLO não funcionam ao mesmo tempo.', 'O botão A mostra a lista de instrumentos e as informações de cada um.', 'Segurando o gatilho esquerdo, dá para escolher um instrumento pela voz: “caneca” ou “válvula”.'],
+    eyebrow: 'Capítulo 5', title: 'Detecção: uma janela de cada vez',
+    text: 'No modo Detecção, o Y abre os modos de detecção. O AprilTag lê etiquetas impressas coladas nos objetos. O YOLO reconhece objetos comuns direto pela câmera.',
+    bullets: ['AprilTag e YOLO não funcionam ao mesmo tempo.', 'Com os modos de detecção abertos, o A não abre os instrumentos. Feche um menu antes de abrir outro.', 'Pela voz: aperte o gatilho esquerdo para abrir a barra, depois segure e diga “caneca” ou “válvula”.'],
     visual: 'detect', preset: 'Detecção com YOLO',
   },
   {
-    eyebrow: 'Capítulo 5', title: 'A IA identifica o objeto por uma foto',
-    text: 'Com a identificação por IA ligada, você olha para o objeto e clica no joystick direito. O app tira uma foto, envia para a IA e mostra o que foi reconhecido e a confiança da resposta.',
-    bullets: ['Precisa de internet.', 'Enquanto a IA analisa, não dá para começar outra análise.'],
+    eyebrow: 'Capítulo 6', title: 'A IA identifica o objeto por uma foto',
+    text: 'Com a VLM ligada e os menus fechados, você olha para o objeto e clica no joystick direito. O app tira uma foto, envia para a IA e mostra o que foi reconhecido e a confiança da resposta.',
+    bullets: ['Precisa de internet.', 'Enquanto a IA analisa, não dá para começar outra análise.', '<b>Abrir detalhes</b> mostra as informações do instrumento encontrado.'],
     visual: 'ident', preset: 'Identificar com IA',
   },
   {
-    eyebrow: 'Capítulo 6', title: 'Montagem: um passo de cada vez',
-    text: 'No modo Montagem, duas janelas ficam lado a lado: o painel de progresso, com o que fazer agora, e o guia visual, com a imagem de como a peça deve ficar.',
-    bullets: ['<b>B</b> conclui o passo e avança. <b>X</b> repete o passo.', 'As bolinhas mostram o andamento: verde é feito, amarela é o passo atual.'],
+    eyebrow: 'Capítulo 7', title: 'Montagem: primeiro a seleção, depois os passos',
+    text: 'Ao entrar na Montagem, abre só a seleção de montagem. Depois de Continuar, ela fecha e aparecem, lado a lado, o painel de progresso e o guia visual.',
+    bullets: ['O Y abre a seleção de novo. Enquanto ela estiver aberta, o progresso e o guia saem da visão.', '<b>B</b> conclui o passo e avança. <b>X</b> repete o passo.', 'As bolinhas mostram o andamento: verde é feito, amarela é o passo atual.'],
     visual: 'assembly', preset: 'Escolher a montagem',
   },
   {
-    eyebrow: 'Capítulo 7', title: 'A IA confere cada passo',
+    eyebrow: 'Capítulo 8', title: 'A IA confere cada passo',
     text: 'Com a montagem assistida ligada, você clica no joystick direito depois de fazer o passo. A IA responde em alguns segundos. Se aprovar, o app já passa para o próximo passo.',
     bullets: ['Se reprovar, corrija o encaixe e capture de novo.', 'Se a peça estiver igual à imagem do guia, você pode avançar com B mesmo assim.', 'Dá para escolher entre dois modelos de IA: GPT-6 Luna Decisions e GPT-5.6 Luna.'],
     visual: 'ai-check', preset: 'Montar com IA',
   },
   {
-    eyebrow: 'Capítulo 8', title: 'O guia 3D monta junto com você',
-    text: 'Além da imagem, o app mostra um modelo 3D da Mini Prensa no estado do passo atual. Dá para pegar esse modelo com o controle e colocar onde for mais confortável.',
-    bullets: ['Aponte para o modelo, segure o gatilho e mova o controle.', 'O modelo usa as mesmas peças da Mini Prensa impressa.'],
+    eyebrow: 'Capítulo 9', title: 'O guia 3D monta junto com você',
+    text: 'Além da imagem, o app mostra um modelo 3D da Mini Prensa no estado do passo atual, com as porcas e os parafusos de cada passo. Dá para pegar esse modelo com o controle e colocar onde for mais confortável.',
+    bullets: ['Aponte para o modelo, segure o gatilho e mova o controle.', 'Passo 1: duas porcas. Passo 4: quatro parafusos da tampa. Passo 5: parafuso central. Passo 6: o último parafuso.'],
     stage: 'plain', visual: 'press-build',
   },
   {
-    eyebrow: 'Capítulo 9 · para a equipe técnica', title: 'Como o app decide o que fazer',
+    eyebrow: 'Capítulo 10 · para a equipe técnica', title: 'Como o app decide o que fazer',
     text: 'Os botões passam por um roteador que conhece o modo atual. Ele decide se a ação vale, chama o coordenador de fluxo e os serviços de detecção, montagem e IA.',
     bullets: ['Cena principal: <code>BaseAR.unity</code>, a única do APK.', 'Teclas do Editor imitam os botões do Quest.', 'Ative o “modo dev” no simulador para ver o caminho de cada ação.'],
     stage: 'plain', visual: 'arch',
@@ -115,16 +113,41 @@ async function mountVisual(ch, stage, idx) {
     }
     return;
   }
+  const fit = () => { const sc = stage.querySelector('.tscene'); if (sc) sc.style.setProperty('--k', String(stage.clientWidth / 1000)); };
   if (v === 'modes') {
     let det = true;
     const draw = () => {
-      stage.innerHTML = frame(`
-        <div style="font-weight:700;font-size:15px;letter-spacing:2px;margin-bottom:14px"><span style="color:#3ea2e8">◇</span> SELECIONAR O MODO DE OPERAÇÃO</div>
-        <div class="switch"><button class="${det ? 'on' : ''}"><b>Detecção</b><small>Identificação de objetos</small></button><div class="knob ${det ? '' : 'right'}"><i></i></div>
-        <button class="${det ? '' : 'on'}"><b>Montagem</b><small>Processo guiado</small></button></div>`, { w: 500, style: 'left:50%;top:50%;transform:translate(-50%,-50%)' });
+      stage.innerHTML = scene(shell({ body: bodyInitial(det), foot: FOOT.initial, style: at(260, 210, 480) }));
+      fit();
     };
     draw();
     timers.push(setInterval(() => { det = !det; draw(); }, 2200));
+    return;
+  }
+  if (v === 'frame') {
+    const tips = [
+      ['[data-act="win-tools"]', 'Engrenagem: mostra ou esconde as funções extras'],
+      ['[data-act="win-scale"]', 'Escala: segure e arraste para mudar o tamanho'],
+      ['[data-act="win-anchor"]', 'Ancoragem: a janela fica fixa nesse lugar'],
+      ['[data-act="win-focus"]', 'Foco: com a ancoragem, a janela vira para você'],
+      ['[data-act="win-opacity"]', 'Transparência: deixa ver o que está atrás'],
+      ['.mover', 'Mover: arraste pelo centro da barra'],
+      ['[data-act="win-collapse"]', 'Recolher: deixa só a barra de cima'],
+      ['[data-act="win-close"]', 'Fechar: fecha a janela'],
+    ];
+    stage.innerHTML = scene(`${shell({ body: bodyDetect({ method: 'YOLO', vlm: true }), foot: FOOT.menu, tools: true, style: at(300, 110, 400) })}
+      <div class="tcap" id="frameTip"></div>`);
+    fit();
+    let i = 0;
+    const step = () => {
+      stage.querySelectorAll('.tpulse').forEach((el) => el.classList.remove('tpulse'));
+      const [sel, txt] = tips[i % tips.length];
+      stage.querySelector(sel)?.classList.add('tpulse');
+      stage.querySelector('#frameTip').textContent = txt;
+      i += 1;
+    };
+    step();
+    timers.push(setInterval(step, 1700));
     return;
   }
   if (v === 'controls') {
@@ -146,30 +169,38 @@ async function mountVisual(ch, stage, idx) {
     return;
   }
   if (v === 'detect') {
-    stage.innerHTML = `<div class="yolo-box show" style="z-index:2"><span>chair 88%</span></div>
-      ${frame(`<div class="htitle" style="font-size:15px">Modos de detecção</div><div class="hrow" style="background:var(--panel2);padding:5px;border-radius:8px">
-        <span class="hbtn" style="flex:1;height:40px;font-size:14px">AprilTag</span><span class="hbtn" style="flex:1;height:40px;font-size:14px;background:transparent">None</span><span class="hbtn on" style="flex:1;height:40px;font-size:14px">YOLO</span></div>`, { w: 300, style: 'left:5%;top:7%;z-index:3' })}`;
+    stage.innerHTML = scene(`<div class="yolo-box show" style="left:60px;top:300px;width:230px;height:280px"><span>chair 88%</span></div>
+      ${shell({ body: bodyDetect({ method: 'YOLO', vlm: false }), foot: FOOT.menu, style: at(330, 150, 400) })}
+      <div class="tcap warn">Com este menu aberto, o A não abre os instrumentos</div>`);
+    fit();
     return;
   }
   if (v === 'ident') {
     const draw = (busy) => {
-      stage.innerHTML = `<div class="flash ${busy ? 'go' : ''}"></div>${frame(`
-        <div class="ghead"><span class="i">i</span><div class="mono" style="font-size:12px"><b>Guia de captura</b><div>Identificação via VLM</div></div></div>
-        <div class="chips"><div class="dark"><span>Resultado</span><b>${busy ? '…' : 'Caneca'}</b></div><div class="${busy ? 'dark' : ''}"><span>Confiança</span><b>${busy ? '…' : '91%'}</b></div></div>
-        <div class="mono" style="text-align:center;font-size:12px;margin-top:8px;color:var(--text2)">${busy ? 'Analisando a imagem…' : 'Use Menu de detecção > Abrir detalhes.'}</div>`, { w: 320, style: 'left:50%;top:50%;transform:translate(-50%,-50%);z-index:3', foot: false })}`;
+      stage.innerHTML = scene(`<div class="flash ${busy ? 'go' : ''}"></div>
+        ${shell({ body: bodyIdent({ busy, result: busy ? null : { k: 'caneca', c: 91 } }), foot: FOOT.capture, style: at(300, 140, 400) })}`);
+      fit();
     };
     let busy = true; draw(busy);
-    timers.push(setInterval(() => { busy = !busy; draw(busy); }, 2000));
+    timers.push(setInterval(() => { busy = !busy; draw(busy); }, 2200));
     return;
   }
   if (v === 'assembly') {
-    let n = 1;
+    // 0: só a seleção · 1..6: progresso + guia
+    let n = 0;
     const draw = () => {
-      stage.innerHTML = frame(progressBody(n, MSG.offline), { w: 380, style: 'left:3%;top:9%;z-index:2' })
-        + frame(guideBody(n), { w: 380, style: 'right:3%;top:9%;z-index:2' });
+      if (n === 0) {
+        stage.innerHTML = scene(`${shell({ body: bodyAsmSel({ vlm: false, model: 0, seq: 0, pending: null, started: false, busy: false }), foot: FOOT.menu, style: at(290, 150, 420) })}
+          <div class="tcap">Ao entrar na Montagem, só a seleção aparece. Toque em Continuar.</div>`);
+      } else {
+        stage.innerHTML = scene(shell({ body: progress(n, MSG.offline), scale: false, style: at(40, 90, 440) })
+          + shell({ body: bodyGuide({ step: n }), foot: FOOT.guide, scale: false, style: at(520, 90, 440) })
+          + '<div class="tcap">Depois de Continuar: progresso e guia, lado a lado</div>');
+      }
+      fit();
     };
     draw();
-    timers.push(setInterval(() => { n = n >= 6 ? 1 : n + 1; draw(); }, 2300));
+    timers.push(setInterval(() => { n = n >= 6 ? 0 : n + 1; draw(); }, 2300));
     return;
   }
   if (v === 'ai-check') {
@@ -178,7 +209,9 @@ async function mountVisual(ch, stage, idx) {
     const draw = () => {
       const [m, tone] = seq[i % seq.length];
       if (tone === 'green') n = n >= 6 ? 3 : n + 1;
-      stage.innerHTML = `<div class="flash ${i % seq.length === 0 ? 'go' : ''}"></div>` + frame(progressBody(n, m, tone), { w: 420, style: 'left:50%;top:50%;transform:translate(-50%,-50%);z-index:2' });
+      const chips = tone === 'green' ? { extra: 0, aus: 0, conf: 99 } : tone === 'red' ? { extra: 0, aus: 1, conf: 64 } : tone === 'amber' ? { extra: 0, aus: 0, conf: 41 } : null;
+      stage.innerHTML = scene(`<div class="flash ${i % seq.length === 0 ? 'go' : ''}"></div>${shell({ body: progress(n, m, tone, chips), scale: false, style: at(280, 120, 440) })}`);
+      fit();
       i += 1;
     };
     draw();

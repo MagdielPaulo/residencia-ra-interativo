@@ -3,7 +3,7 @@
 
 export const STEPS = [
   {
-    n: 1, title: 'Suporte e base', parts: ['base', 'suporte_c'], img: 'assets/guia/passo-01.jpg',
+    n: 1, title: 'Suporte e base', parts: ['base', 'suporte_c', 'porca_1', 'porca_2'], img: 'assets/guia/passo-01.jpg',
     text: 'Encaixe o suporte em C nos dois pinos da base e rosqueie as duas porcas de fixação da base.',
   },
   {
@@ -15,15 +15,15 @@ export const STEPS = [
     text: 'Insira a cremalheira na guia vertical com os dentes encaixados na engrenagem.',
   },
   {
-    n: 4, title: 'Tampa frontal', parts: ['tampa_frontal'], img: 'assets/guia/passo-04.jpg',
+    n: 4, title: 'Tampa frontal', parts: ['tampa_frontal', 'parafuso_tampa_1', 'parafuso_tampa_2', 'parafuso_tampa_3', 'parafuso_tampa_4'], img: 'assets/guia/passo-04.jpg',
     text: 'Coloque a tampa frontal e prenda-a usando os quatro parafusos da tampa frontal.',
   },
   {
-    n: 5, title: 'Manivela', parts: ['manivela'], img: 'assets/guia/passo-05.jpg',
+    n: 5, title: 'Manivela', parts: ['manivela', 'parafuso_manivela'], img: 'assets/guia/passo-05.jpg',
     text: 'Encaixe a manivela no eixo da engrenagem e prenda-a com o parafuso central da manivela.',
   },
   {
-    n: 6, title: 'Pegador', parts: ['pegador'], img: 'assets/guia/passo-06.jpg',
+    n: 6, title: 'Pegador', parts: ['pegador', 'parafuso_pegador'], img: 'assets/guia/passo-06.jpg',
     text: 'Encaixe o pegador na extremidade da manivela e prenda-o com o último parafuso.',
   },
 ];
@@ -36,6 +36,14 @@ export const PART_INFO = {
   tampa_frontal: { name: 'Tampa frontal', desc: 'Fecha a engrenagem. Presa com quatro parafusos.' },
   manivela: { name: 'Manivela', desc: 'Gira a engrenagem. Presa no eixo com o parafuso central.' },
   pegador: { name: 'Pegador', desc: 'Onde a mão segura para girar a manivela.' },
+  porca_1: { name: 'Porca', desc: 'Rosqueada em um dos pinos da base. Prende o suporte em C.' },
+  porca_2: { name: 'Porca', desc: 'Rosqueada em um dos pinos da base. Prende o suporte em C.' },
+  parafuso_tampa_1: { name: 'Parafuso da tampa', desc: 'Um dos quatro parafusos que prendem a tampa frontal.' },
+  parafuso_tampa_2: { name: 'Parafuso da tampa', desc: 'Um dos quatro parafusos que prendem a tampa frontal.' },
+  parafuso_tampa_3: { name: 'Parafuso da tampa', desc: 'Um dos quatro parafusos que prendem a tampa frontal.' },
+  parafuso_tampa_4: { name: 'Parafuso da tampa', desc: 'Um dos quatro parafusos que prendem a tampa frontal.' },
+  parafuso_manivela: { name: 'Parafuso central', desc: 'Prende a manivela no eixo da engrenagem.' },
+  parafuso_pegador: { name: 'Último parafuso', desc: 'Prende o pegador na ponta da manivela.' },
 };
 
 // Ordem das montagens no app (ordenadas pelo nome). Os testes repetem os passos da Mini Prensa.
@@ -53,8 +61,8 @@ export const INSTRUMENTS = {
     desc: 'Caneca cilíndrica utilizada como instrumento de teste para validação de rastreamento',
   },
   gasvent: {
-    name: 'Gas Vent', id: 'Inst_GasVent_01', spec: 'Aplicação em separação de gás, escala física reduzida', aliases: ['válvula', 'selecionar válvula'],
-    desc: 'Componente de ventilação e separação de gás da indústria',
+    name: 'Gas Vent', id: 'Inst_GasVent_01', spec: 'Aplicação em separação de gás, escala física alvo entre 15 e 18 cm.', aliases: ['válvula', 'selecionar válvula'],
+    desc: 'Componente de ventilação e separação de gás da indústria de petróleo, usado como segundo instrumento.',
   },
 };
 

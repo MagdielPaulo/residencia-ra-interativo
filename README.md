@@ -40,6 +40,7 @@ js/main.js            navegação entre as seções e página da Mini Prensa
 js/simulator.js       regras e telas do simulador
 js/tour.js            capítulos do tour
 js/press.js           visualizador 3D compartilhado
+js/hud.js             janelas do app (frame, menus e painéis), usadas pelo simulador e pelo tour
 js/data.js            textos dos passos, montagens, modelos e instrumentos
 assets/models/        modelo 3D da Mini Prensa (GLB)
 assets/guia/          imagens do guia visual de cada passo
@@ -50,9 +51,29 @@ vendor/three/         three.js e os módulos usados
 
 ## O que o simulador reproduz
 
-As regras seguem a cena principal do app (`BaseAR`): o menu inicial abre junto com o app, a detecção começa em AprilTag, AprilTag e YOLO não ligam juntos, a seleção de montagem abre sozinha ao entrar na Montagem, a IA da montagem começa desligada, os botões B e X ficam travados durante a análise, trocar o modelo de IA não reinicia a montagem e trocar de montagem pede confirmação.
+As janelas seguem o desenho da página ME3-21 do Figma, com os textos e as regras da cena principal do app (`BaseAR`).
+
+**Hierarquia de janelas (ME3-21 §4.2)**
+
+- O app abre só com o menu inicial. Com ele aberto, nenhuma outra janela aparece.
+- O joystick esquerdo abre o menu inicial e fecha as outras janelas. Ao fechar, a Detecção volta para a tela vazia e a Montagem volta para onde estava.
+- Na Detecção, um menu por vez: com os modos de detecção abertos (Y), o A não abre os instrumentos, e vice-versa. A captura da IA só funciona com os menus fechados.
+- Ao entrar na Montagem, abre só a seleção de montagem. Depois de Continuar, ela fecha e aparecem o painel de progresso, o guia visual e o guia 3D. Abrir a seleção de novo (Y) tira esses painéis da visão.
+
+**Frame das janelas (ME3-21 §4.4)**
+
+- Barra de cima: funções extras (engrenagem), mover, recolher e fechar.
+- Funções extras: escala (segure e arraste), ancoragem, foco (só com a ancoragem ligada) e transparência. Os painéis da Montagem não mudam de tamanho.
+
+**Outras regras do app**
+
+A detecção começa em AprilTag, AprilTag e YOLO não ligam juntos, a IA da montagem começa desligada, os botões B e X ficam travados durante a análise, trocar o modelo de IA não reinicia a montagem e trocar de montagem pede confirmação.
 
 As respostas da IA são simuladas. No painel lateral dá para escolher se a próxima análise vai aprovar, reprovar, ficar em dúvida ou falhar.
+
+**Modelo 3D**
+
+A Mini Prensa tem as 7 peças impressas, as 2 porcas dos pinos da base (passo 1), os 4 parafusos da tampa frontal (passo 4), o parafuso central da manivela (passo 5) e o último parafuso, do pegador (passo 6).
 
 ## Créditos e licenças
 

@@ -2,7 +2,7 @@
 
 ## Modelo 3D da Mini Prensa
 
-`assets/models/mini-prensa.glb` foi montado a partir das peças usadas no projeto, que são baseadas em:
+`assets/models/mini-prensa.glb` foi montado a partir das peças usadas no projeto. As porcas vêm do arquivo `nut_6x9.stl` do projeto (remix NUT JOB, Thingiverse 193647) e os parafusos foram modelados para o site. As peças são baseadas em:
 
 - **Desktop Arbor Press**, de andrewSORG — https://www.thingiverse.com/thing:382800
 - Licença: Creative Commons Atribuição-NãoComercial-CompartilhaIgual 3.0 (CC BY-NC-SA 3.0) — https://creativecommons.org/licenses/by-nc-sa/3.0/
@@ -15,7 +15,7 @@ Copyright © 2010-2025 three.js authors. Licença MIT. O texto completo está em
 
 ## Ícones das janelas
 
-Os ícones em `assets/icons/` vêm do conjunto Lucide (https://lucide.dev), licença ISC.
+Os ícones em `assets/icons/` são os mesmos do app. Os de linha vêm do conjunto Lucide (https://lucide.dev), licença ISC.
 
 ## Fontes
 
